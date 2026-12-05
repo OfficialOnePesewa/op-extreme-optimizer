@@ -1,105 +1,126 @@
 #!/usr/bin/env bash
-# ⚡ scripts/optimize.sh - OP Extreme Optimizer v3.0
+# OP Extreme Optimizer - kernel tuning | @OfficialOnePesewa
 set -uo pipefail
 
-ROOT_DIR="\( (cd " \)(dirname "$(readlink -f "$0")")/.." && pwd)"
-. "$ROOT_DIR/lib/detect.sh"
+CONF="/etc/sysctl.d/99-op-extreme.conf"
+STATE="/var/lib/op-extreme"
+BACKUP="$STATE/sysctl-backup.conf"
 
-CONF_SRC="$ROOT_DIR/config/99-op-extreme.conf"
-SYSCTL_FILE="/etc/sysctl.d/99-op-extreme.conf"
-TUNE_BIN="/usr/local/sbin/op-extreme-qdisc"
-TUNE_UNIT="/etc/systemd/system/op-extreme-qdisc.service"
-WD_SVC="/etc/systemd/system/op-extreme-watchdog.service"
-WD_TIMER="/etc/systemd/system/op-extreme-watchdog.timer"
-BACKUP_ROOT="/var/backups/op-extreme-optimizer"
-BK="\( BACKUP_ROOT/ \)(date +%Y%m%d-%H%M%S)"
-
-[ "$(id -u)" -eq 0 ] || { echo "❌ Run as root"; exit 1; }
-
-op_banner
-echo
-op_show_system
-echo
-
-echo "🔍 Checking BBR..."
+mkdir -p "$STATE"
+echo "[optimize] Preparing kernel modules..."
 modprobe tcp_bbr 2>/dev/null || true
-if ! sysctl net.ipv4.tcp_available_congestion_control 2>/dev/null | grep -q bbr; then
-  echo "❌ BBR not available. Install a modern kernel (XanMod recommended)."
-  exit 1
+modprobe nf_conntrack 2>/dev/null || true
+
+CC="cubic"
+if sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null | grep -qw bbr; then
+  CC="bbr"
 fi
 
-echo "💾 Creating backup → $BK"
-mkdir -p "$BK"
-sysctl -a 2>/dev/null | grep -E '^(net\.|fs\.|vm\.swappiness)' > "$BK/sysctl-before.txt"
-[ -f "$SYSCTL_FILE" ] && cp -a "$SYSCTL_FILE" "$BK/"
-ln -sfn "$BK" "$BACKUP_ROOT/latest"
+MEM_KB="$(awk '/MemTotal/{print $2}' /proc/meminfo)"
+if [ "${MEM_KB:-0}" -ge 3800000 ]; then BUF=67108864; else BUF=33554432; fi
 
-echo "⚡ Applying Extreme Tuning..."
-install -m 644 "$CONF_SRC" "$SYSCTL_FILE"
-sysctl -p "$SYSCTL_FILE" > "$BK/sysctl-apply.log" 2>&1 || true
+CT=""
+if [ -e /proc/sys/net/netfilter/nf_conntrack_max ]; then
+CT="net.netfilter.nf_conntrack_max = 262144
+net.netfilter.nf_conntrack_udp_timeout = 30
+net.netfilter.nf_conntrack_udp_timeout_stream = 90
+net.netfilter.nf_conntrack_tcp_timeout_established = 7200"
+fi
 
-echo "🌐 Applying interface tuning..."
-cat > "$TUNE_BIN" <<'EOF'
-#!/bin/sh
-DEF=$(ip route show default 2>/dev/null | head -n1)
-IF=$(echo "$DEF" | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
-[ -n "$IF" ] || exit 0
-tc qdisc replace dev "$IF" root fq 2>/dev/null
-ip link set dev "$IF" txqueuelen 30000 2>/dev/null
-ethtool -G "$IF" rx 4096 tx 4096 >/dev/null 2>&1 || true
-ethtool -K "$IF" gro on gso on tso on >/dev/null 2>&1 || true
-ROUTE=$(echo "$DEF" | sed 's/ initcwnd [0-9]*//; s/ initrwnd [0-9]*//')
-[ -n "$ROUTE" ] && ip route replace $ROUTE initcwnd 60 initrwnd 60 2>/dev/null || true
-exit 0
+echo "[optimize] Writing $CONF (buffers: $((BUF/1048576)) MB) ..."
+cat > "$CONF" <<EOF
+# OP Extreme Optimizer v2.2 - @OfficialOnePesewa
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = $CC
+
+# Buffers (more data in flight = higher MB/s)
+net.core.rmem_default = 2097152
+net.core.wmem_default = 2097152
+net.core.rmem_max = $BUF
+net.core.wmem_max = $BUF
+net.core.optmem_max = 1048576
+net.ipv4.tcp_rmem = 4096 524288 $BUF
+net.ipv4.tcp_wmem = 4096 524288 $BUF
+net.ipv4.udp_rmem_min = 32768
+net.ipv4.udp_wmem_min = 32768
+net.ipv4.tcp_limit_output_bytes = 1048576
+
+# Smooth and persistent speed on H+ / LTE
+net.ipv4.tcp_notsent_lowat = 131072
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_no_metrics_save = 1
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_sack = 1
+net.ipv4.tcp_window_scaling = 1
+net.ipv4.tcp_timestamps = 1
+net.ipv4.tcp_reordering = 10
+
+# Capacity
+net.core.netdev_max_backlog = 32768
+net.core.netdev_budget = 600
+net.core.netdev_budget_usecs = 8000
+net.core.somaxconn = 8192
+net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_fin_timeout = 15
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_keepalive_time = 300
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 5
+net.ipv4.ip_local_port_range = 10240 65535
+net.ipv4.ip_forward = 1
+fs.file-max = 2097152
+vm.swappiness = 10
+$CT
 EOF
-chmod +x "$TUNE_BIN"
-"$TUNE_BIN"
 
-# Deep tune
-[ -x "$ROOT_DIR/scripts/deeptune.sh" ] && "$ROOT_DIR/scripts/deeptune.sh" >/dev/null 2>&1 || true
+# Save original runtime values (new keys are added on re-runs)
+touch "$BACKUP"
+awk -F= '/^[a-z]/{gsub(/[ \t]/,"",$1); print $1}' "$CONF" | while read -r k; do
+  grep -q "^$k = " "$BACKUP" && continue
+  v="$(sysctl -n "$k" 2>/dev/null)" && printf '%s = %s\n' "$k" "$v" >> "$BACKUP"
+done
 
-# Systemd units
-cat > "$TUNE_UNIT" <<EOF
+sysctl -q -e -p "$CONF" >/dev/null 2>&1 || true
+
+echo "[optimize] File limits..."
+cat > /etc/security/limits.d/99-op-extreme.conf <<'EOF'
+* soft nofile 1048576
+* hard nofile 1048576
+root soft nofile 1048576
+root hard nofile 1048576
+EOF
+mkdir -p /etc/systemd/system.conf.d
+cat > /etc/systemd/system.conf.d/99-op-extreme.conf <<'EOF'
+[Manager]
+DefaultLimitNOFILE=1048576
+EOF
+
+echo "[optimize] Self-healing network tuning (boot + every 5 min)..."
+systemctl disable op-extreme-net.service >/dev/null 2>&1 || true
+cat > /etc/systemd/system/op-extreme-net.service <<'EOF'
 [Unit]
-Description=OP Extreme Optimizer interface tuning
+Description=OP Extreme network tuning
 After=network-online.target
 Wants=network-online.target
+
 [Service]
 Type=oneshot
-ExecStart=$TUNE_BIN
-RemainAfterExit=yes
-[Install]
-WantedBy=multi-user.target
+ExecStart=/opt/op-extreme/op-extreme net
 EOF
-
-cat > "$WD_SVC" <<EOF
+cat > /etc/systemd/system/op-extreme-net.timer <<'EOF'
 [Unit]
-Description=OP Extreme Optimizer Watchdog
-[Service]
-Type=oneshot
-ExecStart=$ROOT_DIR/scripts/watchdog.sh
-EOF
+Description=Re-apply OP Extreme network tuning
 
-cat > "$WD_TIMER" <<EOF
-[Unit]
-Description=OP Extreme Optimizer Watchdog Timer
 [Timer]
-OnBootSec=90s
-OnUnitActiveSec=5min
-Unit=op-extreme-watchdog.service
+OnBootSec=30
+OnUnitActiveSec=300
+
 [Install]
 WantedBy=timers.target
 EOF
-
 systemctl daemon-reload
-systemctl enable --now op-extreme-qdisc.service >/dev/null 2>&1
-systemctl enable --now op-extreme-watchdog.timer >/dev/null 2>&1
+systemctl enable --now op-extreme-net.timer >/dev/null 2>&1 || true
 
-echo
-echo "🎉 OP Extreme Optimizer applied successfully!"
-echo "   Congestion control : $(sysctl -n net.ipv4.tcp_congestion_control)"
-echo "   Default qdisc      : $(sysctl -n net.core.default_qdisc)"
-echo "   Max buffer         : $(sysctl -n net.core.rmem_max)"
-echo
-echo "   Next: sudo op-status   or   sudo op-badvpn install"
-exit 0
+echo "[optimize] Done. Congestion control: $CC + fq"
