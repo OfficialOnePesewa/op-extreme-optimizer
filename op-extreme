@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# OP Extreme Optimizer - CLI | @OfficialOnePesewa
+DIR="/opt/op-extreme"
+VERSION="2.2.0"
+
+[ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo op-extreme <command>"; exit 1; }
+
+case "${1:-help}" in
+  apply)
+    bash "$DIR/scripts/optimize.sh"
+    bash "$DIR/scripts/net.sh"
+    [ "${OP_SKIP_BADVPN:-0}" = "1" ] || bash "$DIR/scripts/install-badvpn.sh"
+    ;;
+  net)      bash "$DIR/scripts/net.sh" ;;
+  badvpn)   bash "$DIR/scripts/install-badvpn.sh" ;;
+  status)   bash "$DIR/scripts/status.sh" ;;
+  speed)    bash "$DIR/scripts/speed.sh" ;;
+  diag)     bash "$DIR/scripts/diag.sh" ;;
+  rollback) bash "$DIR/scripts/rollback.sh" ;;
+  set)
+    key="${2:-}"; val="${3:-}"
+    case "$key" in
+      qdisc)
+        case "$val" in fq|fq_codel|cake) ;; *) echo "qdisc: fq | fq_codel | cake"; exit 1 ;; esac
+        K=QDISC ;;
+      mss)
+        [[ "$val" =~ ^[0-9]{4}$ ]] && [ "$val" -ge 1200 ] && [ "$val" -le 1460 ] || { echo "mss: 1200-1460"; exit 1; }
+        K=MSS ;;
+      rate)
+        [[ "$val" =~ ^[0-9]+[Mm]bit$ || "$val" = "off" ]] || { echo "rate: e.g. 180mbit or off"; exit 1; }
+        [ "$val" = "off" ] && val=""
+        K=RATE ;;
+      *) echo "Usage: op-extreme set {qdisc|mss|rate} <value>"; exit 1 ;;
+    esac
+    touch /etc/op-extreme.conf
+    sed -i "/^$K=/d" /etc/op-extreme.conf
+    echo "$K=\"$val\"" >> /etc/op-extreme.conf
+    bash "$DIR/scripts/net.sh"
+    ;;
+  version|-v|--version) echo "OP Extreme Optimizer $VERSION" ;;
+  *)
+    echo "OP Extreme Optimizer $VERSION by @OfficialOnePesewa"
+    echo "Usage: op-extreme {apply|status|speed|diag|set|badvpn|net|rollback|version}"
+    ;;
+esac
