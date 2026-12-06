@@ -1,0 +1,14 @@
+[Unit]
+Description=OP BadVPN UDPGW on 127.0.0.1:%i
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/badvpn-udpgw --listen-addr 127.0.0.1:%i --max-clients 1000 --max-connections-for-client 64 --client-socket-sndbuf 4194304 --loglevel 1
+Restart=always
+RestartSec=2
+LimitNOFILE=1048576
+DynamicUser=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
