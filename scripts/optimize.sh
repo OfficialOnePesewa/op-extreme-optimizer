@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # OP Extreme Optimizer - kernel tuning (BBRv3 + Aggressive) | @OfficialOnePesewa
-# Improved with best practices from modern optimizers
 set -uo pipefail
 
 CONF="/etc/sysctl.d/99-op-extreme.conf"
@@ -15,7 +14,6 @@ modprobe tcp_bbr 2>/dev/null || true
 modprobe sch_fq 2>/dev/null || true
 modprobe nf_conntrack 2>/dev/null || true
 
-# ---------- Detect best congestion control ----------
 KERNEL="$(uname -r)"
 CC="cubic"
 BBR_TYPE="none"
@@ -32,17 +30,15 @@ else
   fi
 fi
 
-# ---------- Buffer size based on RAM ----------
 MEM_KB="$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)"
 if [ "$MEM_KB" -ge 7500000 ]; then
-  BUF=134217728   # 128MB
+  BUF=134217728
 elif [ "$MEM_KB" -ge 3800000 ]; then
-  BUF=67108864    # 64MB
+  BUF=67108864
 else
-  BUF=33554432    # 32MB
+  BUF=33554432
 fi
 
-# ---------- Conntrack ----------
 CT=""
 if [ -e /proc/sys/net/netfilter/nf_conntrack_max ]; then
 CT="net.netfilter.nf_conntrack_max = 524288
@@ -57,12 +53,10 @@ echo "         Buffers    : $((BUF/1048576)) MB"
 
 cat > "$CONF" <<EOF
 # OP Extreme Optimizer $VERSION | @OfficialOnePesewa
-# Aggressive tuning for high quality streaming + lossy networks
 
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = $CC
 
-# ===== Large buffers =====
 net.core.rmem_default = 4194304
 net.core.wmem_default = 4194304
 net.core.rmem_max = $BUF
@@ -73,14 +67,12 @@ net.ipv4.tcp_wmem = 8192 1048576 $BUF
 net.ipv4.udp_rmem_min = 32768
 net.ipv4.udp_wmem_min = 32768
 
-# ===== Streaming friendly =====
 net.ipv4.tcp_limit_output_bytes = 262144
 net.ipv4.tcp_notsent_lowat = 16384
 net.ipv4.tcp_autocorking = 0
 net.ipv4.tcp_thin_linear_timeouts = 1
 net.ipv4.tcp_thin_dupack = 1
 
-# ===== Strong loss recovery (mobile / unstable) =====
 net.ipv4.tcp_recovery = 1
 net.ipv4.tcp_early_retrans = 3
 net.ipv4.tcp_dsack = 1
@@ -95,12 +87,10 @@ net.ipv4.tcp_orphan_retries = 3
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_base_mss = 1024
 
-# ===== CGNAT / mobile keepalive =====
 net.ipv4.tcp_keepalive_time = 45
 net.ipv4.tcp_keepalive_intvl = 10
 net.ipv4.tcp_keepalive_probes = 6
 
-# ===== Fast recovery after idle =====
 net.ipv4.tcp_slow_start_after_idle = 0
 net.ipv4.tcp_no_metrics_save = 1
 net.ipv4.tcp_fastopen = 3
@@ -109,7 +99,6 @@ net.ipv4.tcp_timestamps = 1
 net.ipv4.tcp_fin_timeout = 10
 net.ipv4.tcp_tw_reuse = 1
 
-# ===== High concurrency =====
 net.core.netdev_max_backlog = 100000
 net.core.netdev_budget = 800
 net.core.netdev_budget_usecs = 10000
@@ -123,7 +112,6 @@ vm.swappiness = 10
 $CT
 EOF
 
-# Backup original values
 touch "$BACKUP"
 awk -F= '/^[a-z]/{gsub(/[ \t]/,"",$1); print $1}' "$CONF" | while read -r k; do
   grep -q "^$k = " "$BACKUP" && continue
@@ -132,7 +120,6 @@ done
 
 sysctl -q -e -p "$CONF" >/dev/null 2>&1 || true
 
-# File descriptor limits
 cat > /etc/security/limits.d/99-op-extreme.conf <<'EOF'
 * soft nofile 1048576
 * hard nofile 1048576
@@ -146,17 +133,17 @@ cat > /etc/systemd/system.conf.d/99-op-extreme.conf <<'EOF'
 DefaultLimitNOFILE=1048576
 EOF
 
-# Smart Swap (only if no swap exists and RAM < 4GB)
-if [ -z "$(swapon --show)" ] && [ "$MEM_KB" -lt 4000000 ]; then
-  echo "[optimize] Creating 2GB swapfile..."
-  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048
+# Smart swap
+if [ -z "$(swapon --show 2>/dev/null)" ] && [ "$MEM_KB" -lt 4000000 ]; then
+  echo "[optimize] Creating 2GB swap..."
+  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
   chmod 600 /swapfile
   mkswap /swapfile >/dev/null
   swapon /swapfile
   grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-# Self-healing timer
+# Self-healing
 cat > /etc/systemd/system/op-extreme-net.service <<'EOF'
 [Unit]
 Description=OP Extreme network tuning
@@ -180,6 +167,4 @@ EOF
 systemctl daemon-reload
 systemctl enable --now op-extreme-net.timer >/dev/null 2>&1 || true
 
-echo "[optimize] Done."
-echo "         Active CC     : $(sysctl -n net.ipv4.tcp_congestion_control) → $BBR_TYPE"
-echo "         Default qdisc : $(sysctl -n net.core.default_qdisc)"
+echo "[optimize] Done → $CC ($BBR_TYPE)"
