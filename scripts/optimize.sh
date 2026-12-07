@@ -1,3 +1,4 @@
+cat > /opt/op-extreme/scripts/optimize.sh << 'EOF'
 #!/usr/bin/env bash
 # OP Extreme Optimizer - kernel tuning (BBRv3 + Aggressive) | @OfficialOnePesewa
 set -uo pipefail
@@ -113,7 +114,7 @@ $CT
 EOF
 
 touch "$BACKUP"
-awk -F= '/^[a-z]/{gsub(/[ \t]/,"",$1); print $1}' "$CONF" | while read -r k; do
+awk -F= '/^[a-z]/{gsub(/[ \t]+/,"",$1); print $1}' "$CONF" | while read -r k; do
   grep -q "^$k = " "$BACKUP" && continue
   v="$(sysctl -n "$k" 2>/dev/null)" && printf '%s = %s\n' "$k" "$v" >> "$BACKUP"
 done
@@ -133,7 +134,7 @@ cat > /etc/systemd/system.conf.d/99-op-extreme.conf <<'EOF'
 DefaultLimitNOFILE=1048576
 EOF
 
-# Smart swap
+# Smart swap (only if no swap and low RAM)
 if [ -z "$(swapon --show 2>/dev/null)" ] && [ "$MEM_KB" -lt 4000000 ]; then
   echo "[optimize] Creating 2GB swap..."
   fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
@@ -143,7 +144,7 @@ if [ -z "$(swapon --show 2>/dev/null)" ] && [ "$MEM_KB" -lt 4000000 ]; then
   grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-# Self-healing
+# Self-healing timer
 cat > /etc/systemd/system/op-extreme-net.service <<'EOF'
 [Unit]
 Description=OP Extreme network tuning
@@ -168,3 +169,6 @@ systemctl daemon-reload
 systemctl enable --now op-extreme-net.timer >/dev/null 2>&1 || true
 
 echo "[optimize] Done → $CC ($BBR_TYPE)"
+EOF
+
+chmod +x /opt/op-extreme/scripts/optimize.sh
