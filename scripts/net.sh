@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OP Extreme Optimizer - live network tuning | @OfficialOnePesewa
+# OP Extreme - live network tuning | @OfficialOnePesewa
 CFG="/etc/op-extreme.conf"
 QDISC="fq"; MSS="1360"; RATE=""
 [ -f "$CFG" ] && . "$CFG"
@@ -20,7 +20,7 @@ if [ "${1:-}" = "--off" ]; then
 fi
 
 if [ -n "$IF" ]; then
-  ip link set dev "$IF" txqueuelen 10000 2>/dev/null
+  ip link set dev "$IF" txqueuelen 20000 2>/dev/null
   if command -v tc >/dev/null 2>&1; then
     case "$QDISC" in
       cake)
@@ -31,14 +31,19 @@ if [ -n "$IF" ]; then
       *)        tc qdisc replace dev "$IF" root fq 2>/dev/null ;;
     esac
   fi
-  if command -v ethtool >/dev/null 2>&1; then
-    ethtool -K "$IF" gro on gso on tso on >/dev/null 2>&1
-  fi
+  command -v ethtool >/dev/null && ethtool -K "$IF" gro on gso on tso on >/dev/null 2>&1
 fi
 
 clear_mss
 if command -v iptables >/dev/null 2>&1; then
   iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$MSS" 2>/dev/null
 fi
-echo "net: iface=$IF qdisc=$QDISC mss=$MSS rate=${RATE:-none}"
-exit 0
+
+# Higher initial window
+DEF=$(ip route show default 2>/dev/null | head -n1)
+if [ -n "$DEF" ]; then
+  ROUTE=$(echo "$DEF" | sed 's/ initcwnd [0-9]*//; s/ initrwnd [0-9]*//')
+  ip route replace $ROUTE initcwnd 40 initrwnd 40 2>/dev/null || true
+fi
+
+echo "net: iface=$IF qdisc=$QDISC mss=$MSS"
