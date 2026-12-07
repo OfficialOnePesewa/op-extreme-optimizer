@@ -9,6 +9,7 @@ FILES=(
   scripts/optimize.sh
   scripts/net.sh
   scripts/install-badvpn.sh
+  scripts/install-xanmod.sh
   scripts/status.sh
   scripts/speed.sh
   scripts/diag.sh
@@ -19,36 +20,21 @@ FILES=(
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "Run as root (use sudo)."
-[ -d /run/systemd/system ] || die "systemd is required (Debian, Ubuntu, Alma, Rocky, CentOS, RHEL, Fedora)."
+[ -d /run/systemd/system ] || die "systemd is required."
 
 if command -v apt-get >/dev/null 2>&1; then PM=apt
 elif command -v dnf >/dev/null 2>&1; then PM=dnf
 elif command -v yum >/dev/null 2>&1; then PM=yum
-else die "Unsupported OS: needs apt, dnf or yum."; fi
+else die "Unsupported OS."; fi
 
-if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -cq 2>/dev/null; then
-  echo "WARNING: container VPS (OpenVZ/LXC) detected - kernel tuning may be limited by the host."
-fi
-
-echo "[1/4] Installing dependencies ($PM)..."
+echo "[1/4] Installing dependencies..."
 if [ "$PM" = apt ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq </dev/null >/dev/null 2>&1
-  PKGS="curl ca-certificates iproute2 iptables procps ethtool"
+  apt-get install -y -qq curl ca-certificates iproute2 iptables procps ethtool </dev/null >/dev/null 2>&1 || true
 else
-  PKGS="curl ca-certificates iproute iproute-tc iptables-nft procps-ng ethtool"
+  "$PM" install -y -q curl ca-certificates iproute iproute-tc iptables-nft procps-ng ethtool </dev/null >/dev/null 2>&1 || true
 fi
-for p in $PKGS; do
-  if [ "$PM" = apt ]; then
-    apt-get install -y -qq "$p" </dev/null >/dev/null 2>&1
-  else
-    "$PM" install -y -q "$p" </dev/null >/dev/null 2>&1
-  fi || true
-done
-for c in curl ip sysctl; do
-  command -v "$c" >/dev/null 2>&1 || die "Required command missing: $c"
-done
-command -v tc >/dev/null 2>&1 || echo "WARNING: 'tc' not found - queue tuning will be skipped."
 
 echo "[2/4] Downloading files..."
 mkdir -p "$DIR/scripts" "$DIR/systemd"
@@ -61,9 +47,7 @@ for f in "${FILES[@]}"; do
     fi
     sleep 2
   done
-  if [ "$ok" != 1 ]; then
-    rm -f "$tmp"; die "Failed to download: $f"
-  fi
+  [ "$ok" = 1 ] || { rm -f "$tmp"; die "Failed to download: $f"; }
   sed -i 's/\r$//' "$tmp"
   mode=0755
   case "$f" in systemd/*) mode=0644 ;; esac
@@ -76,4 +60,9 @@ echo "[3/4] Applying optimizations..."
 "$DIR/op-extreme" apply </dev/null
 
 echo "[4/4] Done."
-echo "Commands: op-extreme status | speed | diag | set | apply | badvpn | rollback"
+echo
+echo "Useful commands:"
+echo "  op-extreme status"
+echo "  op-extreme speed"
+echo "  op-extreme xanmod     ← install real BBRv3"
+echo "  op-extreme diag"
