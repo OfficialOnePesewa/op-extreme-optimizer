@@ -1,3 +1,4 @@
+cat > /opt/op-extreme/op-extreme << 'EOF'
 #!/usr/bin/env bash
 # OP Extreme Optimizer - CLI | @OfficialOnePesewa
 DIR="/opt/op-extreme"
@@ -11,27 +12,57 @@ case "${1:-help}" in
     bash "$DIR/scripts/net.sh"
     [ "${OP_SKIP_BADVPN:-0}" = "1" ] || bash "$DIR/scripts/install-badvpn.sh"
     ;;
-  net)      bash "$DIR/scripts/net.sh" ;;
-  badvpn)   bash "$DIR/scripts/install-badvpn.sh" ;;
-  status)   bash "$DIR/scripts/status.sh" ;;
-  speed)    bash "$DIR/scripts/speed.sh" ;;
-  diag)     bash "$DIR/scripts/diag.sh" ;;
-  rollback) bash "$DIR/scripts/rollback.sh" ;;
-  xanmod)   bash "$DIR/scripts/install-xanmod.sh" ;;
+  net)
+    bash "$DIR/scripts/net.sh"
+    ;;
+  badvpn)
+    bash "$DIR/scripts/install-badvpn.sh"
+    ;;
+  status)
+    bash "$DIR/scripts/status.sh"
+    ;;
+  speed)
+    bash "$DIR/scripts/speed.sh"
+    ;;
+  diag)
+    bash "$DIR/scripts/diag.sh"
+    ;;
+  rollback)
+    bash "$DIR/scripts/rollback.sh"
+    ;;
+  xanmod)
+    bash "$DIR/scripts/install-xanmod.sh"
+    ;;
   set)
-    key="\( {2:-}"; val=" \){3:-}"
+    key="${2:-}"
+    val="${3:-}"
     case "$key" in
       qdisc)
-        case "$val" in fq|fq_codel|cake) ;; *) echo "qdisc: fq | fq_codel | cake"; exit 1 ;; esac
-        K=QDISC ;;
+        case "$val" in
+          fq|fq_codel|cake) ;;
+          *) echo "qdisc: fq | fq_codel | cake"; exit 1 ;;
+        esac
+        K=QDISC
+        ;;
       mss)
-        [[ "\( val" =\~ ^[0-9]{4} \) ]] && [ "$val" -ge 1200 ] && [ "$val" -le 1460 ] || { echo "mss: 1200-1460"; exit 1; }
-        K=MSS ;;
+        if ! [[ "\( val" =\~ ^[0-9]{4} \) ]] || [ "$val" -lt 1200 ] || [ "$val" -gt 1460 ]; then
+          echo "mss: 1200-1460"
+          exit 1
+        fi
+        K=MSS
+        ;;
       rate)
-        [[ "\( val" =\~ ^[0-9]+[Mm]bit \) || "$val" = "off" ]] || { echo "rate: e.g. 180mbit or off"; exit 1; }
+        if ! [[ "\( val" =\~ ^[0-9]+[Mm]bit \) || "$val" = "off" ]]; then
+          echo "rate: e.g. 180mbit or off"
+          exit 1
+        fi
         [ "$val" = "off" ] && val=""
-        K=RATE ;;
-      *) echo "Usage: op-extreme set {qdisc|mss|rate} <value>"; exit 1 ;;
+        K=RATE
+        ;;
+      *)
+        echo "Usage: op-extreme set {qdisc|mss|rate} <value>"
+        exit 1
+        ;;
     esac
     touch /etc/op-extreme.conf
     sed -i "/^$K=/d" /etc/op-extreme.conf
@@ -47,7 +78,7 @@ case "${1:-help}" in
     echo "Usage: op-extreme {apply|status|speed|diag|set|badvpn|xanmod|net|rollback|version}"
     echo
     echo "  apply     Apply full optimization + BadVPN"
-    echo "  status    Show detailed status (BBR version, buffers...)"
+    echo "  status    Show detailed status"
     echo "  speed     Download speed test"
     echo "  diag      Find bottlenecks"
     echo "  set       Change qdisc / mss / rate"
@@ -56,3 +87,7 @@ case "${1:-help}" in
     echo "  rollback  Undo everything"
     ;;
 esac
+EOF
+
+chmod +x /opt/op-extreme/op-extreme
+ln -sf /opt/op-extreme/op-extreme /usr/local/bin/op-extreme
