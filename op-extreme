@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OP Extreme Optimizer - CLI | @OfficialOnePesewa
 DIR="/opt/op-extreme"
-VERSION="2.2.0"
+VERSION="3.0.0-bbr3"
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo op-extreme <command>"; exit 1; }
 
@@ -11,23 +11,38 @@ case "${1:-help}" in
     bash "$DIR/scripts/net.sh"
     [ "${OP_SKIP_BADVPN:-0}" = "1" ] || bash "$DIR/scripts/install-badvpn.sh"
     ;;
-  net)      bash "$DIR/scripts/net.sh" ;;
-  badvpn)   bash "$DIR/scripts/install-badvpn.sh" ;;
-  status)   bash "$DIR/scripts/status.sh" ;;
-  speed)    bash "$DIR/scripts/speed.sh" ;;
-  diag)     bash "$DIR/scripts/diag.sh" ;;
-  rollback) bash "$DIR/scripts/rollback.sh" ;;
+  net)
+    bash "$DIR/scripts/net.sh"
+    ;;
+  badvpn)
+    bash "$DIR/scripts/install-badvpn.sh"
+    ;;
+  status)
+    bash "$DIR/scripts/status.sh"
+    ;;
+  speed)
+    bash "$DIR/scripts/speed.sh"
+    ;;
+  diag)
+    bash "$DIR/scripts/diag.sh"
+    ;;
+  rollback)
+    bash "$DIR/scripts/rollback.sh"
+    ;;
+  xanmod)
+    bash "$DIR/scripts/install-xanmod.sh"
+    ;;
   set)
-    key="${2:-}"; val="${3:-}"
+    key="\( {2:-}"; val=" \){3:-}"
     case "$key" in
       qdisc)
         case "$val" in fq|fq_codel|cake) ;; *) echo "qdisc: fq | fq_codel | cake"; exit 1 ;; esac
         K=QDISC ;;
       mss)
-        [[ "$val" =~ ^[0-9]{4}$ ]] && [ "$val" -ge 1200 ] && [ "$val" -le 1460 ] || { echo "mss: 1200-1460"; exit 1; }
+        [[ "\( val" =\~ ^[0-9]{4} \) ]] && [ "$val" -ge 1200 ] && [ "$val" -le 1460 ] || { echo "mss: 1200-1460"; exit 1; }
         K=MSS ;;
       rate)
-        [[ "$val" =~ ^[0-9]+[Mm]bit$ || "$val" = "off" ]] || { echo "rate: e.g. 180mbit or off"; exit 1; }
+        [[ "\( val" =\~ ^[0-9]+[Mm]bit \) || "$val" = "off" ]] || { echo "rate: e.g. 180mbit or off"; exit 1; }
         [ "$val" = "off" ] && val=""
         K=RATE ;;
       *) echo "Usage: op-extreme set {qdisc|mss|rate} <value>"; exit 1 ;;
@@ -37,9 +52,21 @@ case "${1:-help}" in
     echo "$K=\"$val\"" >> /etc/op-extreme.conf
     bash "$DIR/scripts/net.sh"
     ;;
-  version|-v|--version) echo "OP Extreme Optimizer $VERSION" ;;
+  version|-v|--version)
+    echo "OP Extreme Optimizer $VERSION"
+    ;;
   *)
     echo "OP Extreme Optimizer $VERSION by @OfficialOnePesewa"
-    echo "Usage: op-extreme {apply|status|speed|diag|set|badvpn|net|rollback|version}"
+    echo
+    echo "Usage: op-extreme {apply|status|speed|diag|set|badvpn|xanmod|net|rollback|version}"
+    echo
+    echo "  apply     Apply full optimization + BadVPN"
+    echo "  status    Show current status (BBR version, buffers, etc.)"
+    echo "  speed     Download speed test"
+    echo "  diag      Find bottlenecks"
+    echo "  set       Change qdisc / mss / rate"
+    echo "  badvpn    Install or refresh BadVPN UDPGW"
+    echo "  xanmod    Install XanMod kernel (real BBRv3)"
+    echo "  rollback  Undo all changes"
     ;;
 esac
