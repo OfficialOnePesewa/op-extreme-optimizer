@@ -1,6 +1,6 @@
-# 🚀 OP Extreme Optimizer v3.0 (BBRv3 Ready)
+# 🚀 OP Extreme Optimizer v3.1.0 (BBRv3 Ready)
 
-**Maximum throughput · Zero-buffer 1080p/4K streaming · Extreme resilience on bad mobile networks**
+**Maximum throughput · Smooth 1080p/4K streaming · Extreme resilience on bad mobile networks**
 
 By **[@OfficialOnePesewa](https://t.me/OfficialOnePesewa)** · OP Data Solutions
 
