@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OP Extreme Optimizer - CLI | @OfficialOnePesewa
 DIR="/opt/op-extreme"
-VERSION="3.0.0-bbr3"
+VERSION="3.1.0-bbr3"
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo op-extreme <command>"; exit 1; }
 
@@ -11,27 +11,13 @@ case "${1:-help}" in
     bash "$DIR/scripts/net.sh"
     [ "${OP_SKIP_BADVPN:-0}" = "1" ] || bash "$DIR/scripts/install-badvpn.sh"
     ;;
-  net)
-    bash "$DIR/scripts/net.sh"
-    ;;
-  badvpn)
-    bash "$DIR/scripts/install-badvpn.sh"
-    ;;
-  status)
-    bash "$DIR/scripts/status.sh"
-    ;;
-  speed)
-    bash "$DIR/scripts/speed.sh"
-    ;;
-  diag)
-    bash "$DIR/scripts/diag.sh"
-    ;;
-  rollback)
-    bash "$DIR/scripts/rollback.sh"
-    ;;
-  xanmod)
-    bash "$DIR/scripts/install-xanmod.sh"
-    ;;
+  net)      bash "$DIR/scripts/net.sh" ;;
+  badvpn)   bash "$DIR/scripts/install-badvpn.sh" ;;
+  status)   bash "$DIR/scripts/status.sh" ;;
+  speed)    bash "$DIR/scripts/speed.sh" ;;
+  diag)     bash "$DIR/scripts/diag.sh" ;;
+  rollback) bash "$DIR/scripts/rollback.sh" ;;
+  xanmod)   bash "$DIR/scripts/install-xanmod.sh" ;;
   set)
     key="\( {2:-}"; val=" \){3:-}"
     case "$key" in
@@ -61,12 +47,12 @@ case "${1:-help}" in
     echo "Usage: op-extreme {apply|status|speed|diag|set|badvpn|xanmod|net|rollback|version}"
     echo
     echo "  apply     Apply full optimization + BadVPN"
-    echo "  status    Show current status (BBR version, buffers, etc.)"
+    echo "  status    Show detailed status (BBR version, buffers...)"
     echo "  speed     Download speed test"
     echo "  diag      Find bottlenecks"
     echo "  set       Change qdisc / mss / rate"
-    echo "  badvpn    Install or refresh BadVPN UDPGW"
+    echo "  badvpn    Install/refresh BadVPN"
     echo "  xanmod    Install XanMod kernel (real BBRv3)"
-    echo "  rollback  Undo all changes"
+    echo "  rollback  Undo everything"
     ;;
 esac
